@@ -36,28 +36,50 @@ service cloud.firestore {
              data.attributesHash is string &&
              data.attributes is map &&
              data.icons is map &&
+             // Cap the icon map so a malicious client can't bloat storage.
+             // The board has ~25 action poses; 60 is generous headroom.
+             data.icons.size() <= 60 &&
+             // Bound the deterministic-hash-shaped id so it can't be abused.
+             data.attributesHash.size() <= 128 &&
+             data.attributes.size() <= 30 &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
     }
 
     // ===============================================================
     // Rules
+    //   The character_boards collection is an INTENTIONAL shared cache:
+    //   an identical character (same attributes hash) is reused across
+    //   users to save regeneration cost. So reads stay open to any
+    //   authenticated (incl. anonymous-in-embed) user by design. Writes
+    //   are constrained to the validated schema + size caps, the doc id
+    //   must equal its own attributesHash, and immutable fields are pinned
+    //   so an existing entry's identity/creation can't be rewritten.
     // ===============================================================
 
     match /character_boards/{boardId} {
-      // Any authenticated user can read the global character boards
+      // Shared read is a product feature (cost-saving reuse).
       allow read: if isAuthenticated();
-      
-      // Any authenticated user can create a new board
-      allow create: if isAuthenticated() && 
-                    isValidCharacterBoard() && 
+
+      // Create a new cache entry: valid schema, size-capped, id == its hash.
+      allow create: if isAuthenticated() &&
+                    isValidCharacterBoard() &&
                     request.resource.data.attributesHash == boardId;
-                    
-      // Any authenticated user can update a board to add new icons
-      allow update: if isAuthenticated() && 
+
+      // Update an existing entry (merge newly generated icons): valid +
+      // size-capped, and the identity/creation fields are immutable.
+      allow update: if isAuthenticated() &&
                     isValidCharacterBoard() &&
                     request.resource.data.attributesHash == resource.data.attributesHash &&
                     request.resource.data.createdAt == resource.data.createdAt;
+
+      // No deletes from the shared cache.
+      allow delete: if false;
+    }
+
+    // Deny everything not explicitly matched above.
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
