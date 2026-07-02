@@ -3,7 +3,7 @@ import { Customizer } from './components/Customizer';
 import { IconGrid } from './components/IconGrid';
 import { CharacterAttributes, GeneratedIcon } from './types';
 import { AAC_ACTIONS } from './constants';
-import { generateIconImage, PROMPT_VERSION } from './services/ai';
+import { generateIconImage, compressIconMapForCache, PROMPT_VERSION } from './services/ai';
 import { MessageSquare, Globe, Download, LogIn, LogOut } from 'lucide-react';
 import { translations, translateOption } from './translations';
 import JSZip from 'jszip';
@@ -13,52 +13,6 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 
 export type Language = 'en' | 'he';
-
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string;
-    email?: string | null;
-    emailVerified?: boolean;
-    isAnonymous?: boolean;
-    tenantId?: string | null;
-    providerInfo?: any[];
-  }
-}
-
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData.map(provider => ({
-        providerId: provider.providerId,
-        displayName: provider.displayName,
-        email: provider.email,
-        photoUrl: provider.photoURL
-      })) || []
-    },
-    operationType,
-    path
-  }
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
 
 const getAttributesHash = (attrs: CharacterAttributes) => {
   // The prompt-version suffix keeps boards cached under an older generation
@@ -236,7 +190,8 @@ export default function App() {
         existingIcons = docSnap.data().icons || {};
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `character_boards/${hash}`);
+      // A cache read failure must never abort generation — log and generate fresh.
+      console.warn(`Shared-cache read failed for character_boards/${hash}; generating fresh.`, error);
     }
 
     // If the whole character is already in the shared library, it loads instantly
@@ -291,30 +246,9 @@ export default function App() {
       }
     }
     
-    // Save newly generated icons to DB
-    if (Object.keys(newlyGeneratedIcons).length > 0) {
-      try {
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          await updateDoc(docRef, {
-            icons: { ...existingIcons, ...newlyGeneratedIcons },
-            updatedAt: serverTimestamp()
-          });
-        } else {
-          await setDoc(docRef, {
-            attributesHash: hash,
-            attributes: targetAttributes,
-            icons: newlyGeneratedIcons,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-        }
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, `character_boards/${hash}`);
-      }
-    }
-
-    // Auto-send completed icons to MyVoice onboarding parent
+    // Auto-send completed icons to the MyVoice parent FIRST — the platform's
+    // own library does not depend on our shared cache, whose write can fail
+    // (e.g. Firestore's 1MiB document limit) and must never block the user.
     if (isEmbedded) {
       const allIconMap = { ...existingIcons, ...newlyGeneratedIcons };
       const imgSrc = previewImageRef.current ?? Object.values(allIconMap)[0] ?? null;
@@ -333,6 +267,32 @@ export default function App() {
             bodySize:     targetAttributes.bodySize,
           },
         }, '*');
+      }
+    }
+
+    // Save newly generated icons to the shared cache, compressed to fit
+    // Firestore's 1MiB document limit (full-size boards are several MB and
+    // ALWAYS failed to save before this). Failures only log — never abort.
+    if (Object.keys(newlyGeneratedIcons).length > 0) {
+      try {
+        const compressedIcons = await compressIconMapForCache({ ...existingIcons, ...newlyGeneratedIcons });
+        const docSnap = await getDoc(docRef);
+        if (docSnap.exists()) {
+          await updateDoc(docRef, {
+            icons: compressedIcons,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          await setDoc(docRef, {
+            attributesHash: hash,
+            attributes: targetAttributes,
+            icons: compressedIcons,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+      } catch (error) {
+        console.warn(`Shared-cache save failed for character_boards/${hash} (icons remain usable this session):`, error);
       }
     }
 

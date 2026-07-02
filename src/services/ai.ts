@@ -94,6 +94,47 @@ async function hasWhiteBackground(dataUrl: string): Promise<boolean> {
   return total > 0 && white / total >= REQUIRED_WHITE_RATIO;
 }
 
+// ── shared-cache compression ──────────────────────────────────────────────────
+// Firestore documents are capped at 1MiB. A full board of ~1024px PNG icons is
+// several MB, so cache writes ALWAYS failed before compression. Flat vector
+// icons compress extremely well as WebP: 512px q0.8 is typically 15-30KB.
+const CACHE_TARGET_ICON_BYTES = 45_000;
+
+export async function compressDataUrlForCache(dataUrl: string): Promise<string> {
+  try {
+    const img = await loadImage(dataUrl);
+    const encode = (maxSize: number, quality: number): string | null => {
+      const scale = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = canvas.toDataURL('image/webp', quality);
+      return out.startsWith('data:image/webp') ? out : null; // browser may not support webp encode
+    };
+    let out = encode(512, 0.8);
+    if (out && out.length > CACHE_TARGET_ICON_BYTES) {
+      out = encode(384, 0.65) ?? out;
+    }
+    return out && out.length < dataUrl.length ? out : dataUrl;
+  } catch {
+    return dataUrl; // never block the caller on a compression failure
+  }
+}
+
+export async function compressIconMapForCache(icons: Record<string, string>): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    Object.entries(icons).map(async ([actionId, dataUrl]) => [actionId, await compressDataUrlForCache(dataUrl)] as const),
+  );
+  return Object.fromEntries(entries);
+}
+
 async function generateOnce(ai: GoogleGenAI, prompt: string): Promise<string> {
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash-image',
