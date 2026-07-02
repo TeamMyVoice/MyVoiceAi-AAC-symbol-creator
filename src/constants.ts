@@ -24,6 +24,7 @@ export const CATEGORIZED_ACTIONS = {
     { id: 'more', label: 'More', action: 'tapping fingertips together indicating more' },
     { id: 'pointing_outward', label: 'Pointing Outward', action: 'pointing finger outward towards the viewer' },
     { id: 'pointing_self', label: 'Pointing at Self', action: 'pointing finger at own chest' },
+    { id: 'listening', label: 'Listening', action: 'listening attentively with one hand cupped near the ear, calm attentive expression' },
   ],
   Activities: [
     { id: 'eating', label: 'Eating', action: 'eating food with a spoon' },
@@ -35,6 +36,9 @@ export const CATEGORIZED_ACTIONS = {
     { id: 'sleeping', label: 'Sleeping', action: 'sleeping with eyes closed and head resting on hands' },
     { id: 'sitting', label: 'Sitting', action: 'sitting down on a chair' },
     { id: 'writing', label: 'Writing', action: 'writing on a piece of paper with a pencil' },
+    { id: 'standing', label: 'Standing', action: 'standing upright and still, facing forward, arms relaxed at sides, neutral friendly expression' },
+    { id: 'reading', label: 'Reading', action: 'holding an open book with both hands and looking at it, calm focused expression' },
+    { id: 'drawing', label: 'Drawing', action: 'drawing on paper with a crayon, calm focused expression' },
   ]
 };
 
