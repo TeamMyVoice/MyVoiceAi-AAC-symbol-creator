@@ -3,7 +3,7 @@ import { CharacterAttributes } from "../types";
 
 // Bump this whenever the generation prompt below changes so cached boards
 // created with an older prompt are not served for the new one.
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 const WHITE_THRESHOLD = 240; // a border pixel counts as white if all RGB channels exceed this
 const TRANSPARENT_ALPHA_THRESHOLD = 10; // a border pixel with alpha below this counts as background too
@@ -22,13 +22,17 @@ function buildPrompt(attributes: CharacterAttributes, action: string): string {
     `A single flat vector AAC pictogram of a ${attributes.age} ${attributes.gender} with a ${attributes.bodySize.toLowerCase()} body type, ` +
     `${attributes.skinColor} skin, ${hairDesc}, ${attributes.eyeColor} eyes, wearing a plain ${attributes.clothesColor} shirt. ` +
     `The character is ${action}. ` +
-    `Professional AAC communication symbol for children. ` +
-    `Exactly ONE single character: one centered figure. Mid-shot and up (showing head, shoulders, and torso). ` +
+    `Professional AAC communication symbol for children, SymbolStix / ARASAAC compatible. ` +
+    `Exactly ONE single character: one centered figure, occupying about 70% of the frame, ` +
+    `fully inside the frame. Mid-shot and up (showing head, shoulders, and torso). ` +
     `The character MUST be fully clothed, wearing a shirt AND pants/trousers. ` +
-    `Neutral or gently positive facial expression, calm and child-friendly. ` +
-    `Minimalistic flat vector illustration style, thick clean outlines, simple solid colors, ` +
-    `no shading or gradients, high contrast, professional clinical look, symbol stix style. ` +
-    `Pure white background, isolated. ` +
+    `Keep the SAME solid ${attributes.clothesColor} clothing color in every image so the poses match — ` +
+    `clothing color must stay identical and consistent across all generated poses. ` +
+    `The face must be clearly visible with eyes looking forward; neutral or slight-smile expression, calm and child-friendly. ` +
+    `Minimalist flat vector illustration style, thick clean black outlines, solid flat colors only, ` +
+    `no gradients, no shading, no textures, high contrast for visual accessibility, ` +
+    `professional clinical look, symbol stix style. ` +
+    `Plain, uniform, light background suitable for cutout; the whole subject stays inside the frame. ` +
     `Do NOT include any text, letters, words, labels, speech bubbles, or watermarks. ` +
     `Do NOT produce a grid, sticker sheet, collage, contact sheet, tiled layout, multiple panels, ` +
     `or multiple poses/copies/variations of the character. One figure only. ` +
@@ -47,6 +51,102 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error("Failed to load generated image for validation"));
     img.src = dataUrl;
   });
+}
+
+// ── transparent-background post-processing ─────────────────────────────────────
+// Gemini does not reliably emit an alpha channel, so we knock out the background
+// in the browser. We flood-fill (BFS) inward from the four image edges, clearing
+// only background pixels that are CONNECTED to the border and close in color to
+// the corner sample (or near-white). This is deliberately NOT a global color
+// replace: a white shirt or the whites of the eyes are enclosed by the dark
+// outline and never reached from the border, so they are preserved. The fill
+// stops at low-luminance pixels (the thick dark outline), which acts as a wall.
+const BG_COLOR_TOLERANCE = 26; // max per-channel distance from the sampled bg color to still count as background
+const BG_NEAR_WHITE = 232; // pixels this bright on every channel are treated as background too
+const OUTLINE_LUMINANCE = 90; // pixels darker than this (the outline) stop the fill
+
+export async function makeBackgroundTransparent(dataUrl: string): Promise<string> {
+  try {
+    const img = await loadImage(dataUrl);
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    if (width < 2 || height < 2) return dataUrl;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0);
+
+    const image = ctx.getImageData(0, 0, width, height);
+    const data = image.data;
+
+    // Sample the background color from the four corners (median-ish via average of
+    // the ones that look like background) so we match tinted plain backgrounds too.
+    const cornerIdx = [
+      0,
+      (width - 1) * 4,
+      (height - 1) * width * 4,
+      ((height - 1) * width + (width - 1)) * 4,
+    ];
+    let sr = 0, sg = 0, sb = 0, samples = 0;
+    for (const c of cornerIdx) {
+      sr += data[c]; sg += data[c + 1]; sb += data[c + 2]; samples++;
+    }
+    const bgR = sr / samples;
+    const bgG = sg / samples;
+    const bgB = sb / samples;
+
+    const luminance = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
+    const isBackground = (i: number): boolean => {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (luminance(r, g, b) < OUTLINE_LUMINANCE) return false; // hit the dark outline — wall
+      const nearCorner =
+        Math.abs(r - bgR) <= BG_COLOR_TOLERANCE &&
+        Math.abs(g - bgG) <= BG_COLOR_TOLERANCE &&
+        Math.abs(b - bgB) <= BG_COLOR_TOLERANCE;
+      const nearWhite = r >= BG_NEAR_WHITE && g >= BG_NEAR_WHITE && b >= BG_NEAR_WHITE;
+      return nearCorner || nearWhite;
+    };
+
+    const visited = new Uint8Array(width * height);
+    const queue: number[] = [];
+    const pushIfBg = (x: number, y: number) => {
+      const p = y * width + x;
+      if (visited[p]) return;
+      visited[p] = 1;
+      if (isBackground(p * 4)) queue.push(p);
+    };
+
+    // Seed the queue from every border pixel that is background.
+    for (let x = 0; x < width; x++) {
+      pushIfBg(x, 0);
+      pushIfBg(x, height - 1);
+    }
+    for (let y = 0; y < height; y++) {
+      pushIfBg(0, y);
+      pushIfBg(width - 1, y);
+    }
+
+    // BFS outward, only across connected background pixels.
+    while (queue.length > 0) {
+      const p = queue.pop() as number;
+      data[p * 4 + 3] = 0; // clear alpha on this background pixel
+      const x = p % width;
+      const y = (p - x) / width;
+      if (x > 0) pushIfBg(x - 1, y);
+      if (x < width - 1) pushIfBg(x + 1, y);
+      if (y > 0) pushIfBg(x, y - 1);
+      if (y < height - 1) pushIfBg(x, y + 1);
+    }
+
+    ctx.putImageData(image, 0, 0);
+    return canvas.toDataURL('image/png');
+  } catch {
+    // Never block the user on a post-processing failure — fall back to the original.
+    return dataUrl;
+  }
 }
 
 /**
@@ -112,8 +212,8 @@ export async function compressDataUrlForCache(dataUrl: string): Promise<string> 
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
+      // No white fill: WebP supports an alpha channel, so keeping the canvas
+      // transparent preserves the cut-out background through the shared cache.
       ctx.drawImage(img, 0, 0, w, h);
       const out = canvas.toDataURL('image/webp', quality);
       return out.startsWith('data:image/webp') ? out : null; // browser may not support webp encode
@@ -184,7 +284,11 @@ export async function generateIconImage(attributes: CharacterAttributes, action:
       await sleep(RETRY_DELAY_MS);
     }
     try {
-      lastImage = await generateOnce(ai, prompt);
+      const generated = await generateOnce(ai, prompt);
+      // Knock out the plain background to transparent in the browser BEFORE we run
+      // white-background validation and BEFORE returning, so every icon we hand
+      // back has alpha. On any failure this safely returns the original image.
+      lastImage = await makeBackgroundTransparent(generated);
     } catch (generationError) {
       if (lastImage) {
         // A later retry failed (e.g. rate limit) but an earlier attempt already
