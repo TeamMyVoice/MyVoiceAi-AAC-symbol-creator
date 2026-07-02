@@ -212,8 +212,8 @@ export async function compressDataUrlForCache(dataUrl: string): Promise<string> 
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
+      // No white fill: WebP supports an alpha channel, so keeping the canvas
+      // transparent preserves the cut-out background through the shared cache.
       ctx.drawImage(img, 0, 0, w, h);
       const out = canvas.toDataURL('image/webp', quality);
       return out.startsWith('data:image/webp') ? out : null; // browser may not support webp encode
