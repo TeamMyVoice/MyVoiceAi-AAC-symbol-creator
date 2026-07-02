@@ -11,10 +11,10 @@ export const BODY_SIZES = ['Slim', 'Average', 'Chubby', 'Plus Size'];
 export const CATEGORIZED_ACTIONS = {
   Emotions: [
     { id: 'happy', label: 'Happy', action: 'smiling happily and looking cheerful' },
-    { id: 'sad', label: 'Sad', action: 'looking sad with a frown and a tear' },
-    { id: 'angry', label: 'Angry', action: 'looking angry with furrowed brows' },
+    { id: 'sad', label: 'Sad', action: 'looking gently sad with a small frown, calm, not crying, no tears' },
+    { id: 'angry', label: 'Angry', action: 'looking mildly upset with slightly furrowed brows, calm and composed' },
     { id: 'tired', label: 'Tired', action: 'yawning and looking sleepy' },
-    { id: 'hurt', label: 'Hurt', action: 'holding arm looking in pain' },
+    { id: 'hurt', label: 'Hurt', action: 'gently holding their arm with both hands, mildly concerned expression, not crying' },
   ],
   Communication: [
     { id: 'yes', label: 'Yes', action: 'nodding head yes with a thumbs up' },

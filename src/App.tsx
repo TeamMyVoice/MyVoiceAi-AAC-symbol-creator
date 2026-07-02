@@ -3,7 +3,7 @@ import { Customizer } from './components/Customizer';
 import { IconGrid } from './components/IconGrid';
 import { CharacterAttributes, GeneratedIcon } from './types';
 import { AAC_ACTIONS } from './constants';
-import { generateIconImage } from './services/ai';
+import { generateIconImage, PROMPT_VERSION } from './services/ai';
 import { MessageSquare, Globe, Download, LogIn, LogOut } from 'lucide-react';
 import { translations, translateOption } from './translations';
 import JSZip from 'jszip';
@@ -61,7 +61,9 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 }
 
 const getAttributesHash = (attrs: CharacterAttributes) => {
-  return `${attrs.gender}_${attrs.age}_${attrs.skinColor}_${attrs.hairLength}_${attrs.hairColor || 'none'}_${attrs.eyeColor}_${attrs.clothesColor}_${attrs.bodySize}`.replace(/[^a-zA-Z0-9]/g, '');
+  // The prompt-version suffix keeps boards cached under an older generation
+  // prompt from being served after the prompt changes.
+  return `${attrs.gender}_${attrs.age}_${attrs.skinColor}_${attrs.hairLength}_${attrs.hairColor || 'none'}_${attrs.eyeColor}_${attrs.clothesColor}_${attrs.bodySize}`.replace(/[^a-zA-Z0-9]/g, '') + `_v${PROMPT_VERSION}`;
 };
 
 const PRESETS = [
