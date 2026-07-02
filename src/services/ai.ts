@@ -6,8 +6,14 @@ import { CharacterAttributes } from "../types";
 export const PROMPT_VERSION = 2;
 
 const WHITE_THRESHOLD = 240; // a border pixel counts as white if all RGB channels exceed this
+const TRANSPARENT_ALPHA_THRESHOLD = 10; // a border pixel with alpha below this counts as background too
 const REQUIRED_WHITE_RATIO = 0.95; // >=95% of border pixels must be near-white
 const MAX_GENERATION_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 4500; // keep retries under the Gemini free-tier 15 RPM limit
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function buildPrompt(attributes: CharacterAttributes, action: string): string {
   const hairDesc = attributes.hairLength === 'Bald' ? 'bald head' : `${attributes.hairLength} ${attributes.hairColor} hair`;
@@ -46,7 +52,8 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
 /**
  * Validates that the generated image has a (near) white background by drawing
  * it on a canvas and sampling the 1px border. Passes when at least 95% of the
- * border pixels are near-white (all RGB channels > 240).
+ * border pixels are near-white (all RGB channels > 240) or fully transparent
+ * (alpha < 10) — a transparent background is just as good as a white one.
  */
 async function hasWhiteBackground(dataUrl: string): Promise<boolean> {
   const img = await loadImage(dataUrl);
@@ -69,7 +76,10 @@ async function hasWhiteBackground(dataUrl: string): Promise<boolean> {
   const count = (data: Uint8ClampedArray) => {
     for (let i = 0; i < data.length; i += 4) {
       total++;
-      if (data[i] > WHITE_THRESHOLD && data[i + 1] > WHITE_THRESHOLD && data[i + 2] > WHITE_THRESHOLD) {
+      if (
+        (data[i] > WHITE_THRESHOLD && data[i + 1] > WHITE_THRESHOLD && data[i + 2] > WHITE_THRESHOLD) ||
+        data[i + 3] < TRANSPARENT_ALPHA_THRESHOLD
+      ) {
         white++;
       }
     }
@@ -128,7 +138,24 @@ export async function generateIconImage(attributes: CharacterAttributes, action:
 
   let lastImage = '';
   for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt++) {
-    lastImage = await generateOnce(ai, prompt);
+    if (attempt > 1) {
+      // Space retries out so we stay under the Gemini free-tier rate limit.
+      await sleep(RETRY_DELAY_MS);
+    }
+    try {
+      lastImage = await generateOnce(ai, prompt);
+    } catch (generationError) {
+      if (lastImage) {
+        // A later retry failed (e.g. rate limit) but an earlier attempt already
+        // produced an image — better to use it than to fail the whole request.
+        console.warn(
+          `Generation attempt ${attempt}/${MAX_GENERATION_ATTEMPTS} failed; falling back to an earlier generated image.`,
+          generationError
+        );
+        return lastImage;
+      }
+      throw generationError;
+    }
     try {
       if (await hasWhiteBackground(lastImage)) {
         return lastImage;
