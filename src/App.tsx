@@ -119,6 +119,26 @@ export default function App() {
     return () => window.removeEventListener('message', handler);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Report our content height to the embedding platform so it can size the
+  // iframe to fit — otherwise a short fixed iframe clips the customizer and the
+  // "generate" button out of reach. Post on mount and whenever the body resizes.
+  useEffect(() => {
+    if (!isEmbedded) return;
+    const post = () => {
+      const h = Math.max(
+        document.documentElement.scrollHeight,
+        document.body ? document.body.scrollHeight : 0,
+      );
+      if (h > 0) window.parent.postMessage({ type: 'CREATOR_HEIGHT', height: h }, '*');
+    };
+    post();
+    const ro = new ResizeObserver(post);
+    if (document.body) ro.observe(document.body);
+    window.addEventListener('resize', post);
+    const t = setInterval(post, 1500); // catch late async layout (images, fonts)
+    return () => { ro.disconnect(); window.removeEventListener('resize', post); clearInterval(t); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
