@@ -267,11 +267,16 @@ async function generateOnce(ai: GoogleGenAI, prompt: string): Promise<string> {
   throw new Error("No image data found in the response");
 }
 
+// Dedicated Gemini key ("Generative Language API Key" in gen-lang-client-0495858933),
+// split from the Firebase browser key on 6.7.2026: Google's new key policy stopped
+// accepting the shared Firebase key on generativelanguage (API_KEY_INVALID), and the
+// AI Studio env injection is what shipped the wrong key in the first place — so this
+// is intentionally hardcoded, NOT read from process.env. Browser-exposed by design;
+// its protection is the HTTP-referrer restriction + daily quota, not secrecy.
+const GEMINI_API_KEY = 'AIzaSyAzoQHJIPqUjMySpwwBBwtOSiAnID2v6M4';
+
 export async function generateIconImage(attributes: CharacterAttributes, action: string): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is required");
-  }
+  const apiKey = GEMINI_API_KEY;
 
   // Create a new instance right before making an API call to ensure it uses the most up-to-date key
   const ai = new GoogleGenAI({ apiKey });
