@@ -1,4 +1,3 @@
-import { GoogleGenAI } from "@google/genai";
 import { CharacterAttributes } from "../types";
 
 // Bump this whenever the generation prompt below changes so cached boards
@@ -235,23 +234,36 @@ export async function compressIconMapForCache(icons: Record<string, string>): Pr
   return Object.fromEntries(entries);
 }
 
-async function generateOnce(ai: GoogleGenAI, prompt: string): Promise<string> {
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-image',
-    contents: {
-      parts: [
-        {
-          text: prompt,
-        },
-      ],
+// Dedicated Gemini key ("Generative Language API Key" in gen-lang-client-0495858933),
+// split from the Firebase browser key on 6.7.2026. Browser-exposed by design; its
+// protection is the HTTP-referrer restriction + daily quota, not secrecy.
+const GEMINI_API_KEY = 'AIzaSyAzoQHJIPqUjMySpwwBBwtOSiAnID2v6M4';
+
+// Deliberately a direct REST call, NOT the @google/genai SDK: AI Studio's "Publish"
+// build rewrites `new GoogleGenAI(...)` inits into its own token-injection mechanism
+// (`{apiKey: token.name, apiVersion: 'v1alpha'}`), which is broken on the published
+// Cloud Run app — every call died in addAuthHeaders ("String contains non ISO-8859-1
+// code point"). A plain fetch() is immune to that rewrite, so what we ship is what runs.
+async function generateOnce(prompt: string): Promise<string> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${GEMINI_API_KEY}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
     },
-  });
+  );
+  if (!res.ok) {
+    const detail = await res.text().then((t) => t.slice(0, 200)).catch(() => '');
+    throw new Error(`Gemini request failed: ${res.status} ${detail}`);
+  }
+  const response = await res.json();
 
   if (!response.candidates || response.candidates.length === 0) {
     throw new Error("No candidates returned from the model");
   }
 
-  const parts = response.candidates[0].content.parts;
+  const parts = response.candidates[0].content?.parts;
   if (!parts) {
     throw new Error("No parts returned from the model");
   }
@@ -267,19 +279,7 @@ async function generateOnce(ai: GoogleGenAI, prompt: string): Promise<string> {
   throw new Error("No image data found in the response");
 }
 
-// Dedicated Gemini key ("Generative Language API Key" in gen-lang-client-0495858933),
-// split from the Firebase browser key on 6.7.2026: Google's new key policy stopped
-// accepting the shared Firebase key on generativelanguage (API_KEY_INVALID), and the
-// AI Studio env injection is what shipped the wrong key in the first place — so this
-// is intentionally hardcoded, NOT read from process.env. Browser-exposed by design;
-// its protection is the HTTP-referrer restriction + daily quota, not secrecy.
-const GEMINI_API_KEY = 'AIzaSyAzoQHJIPqUjMySpwwBBwtOSiAnID2v6M4';
-
 export async function generateIconImage(attributes: CharacterAttributes, action: string): Promise<string> {
-  const apiKey = GEMINI_API_KEY;
-
-  // Create a new instance right before making an API call to ensure it uses the most up-to-date key
-  const ai = new GoogleGenAI({ apiKey });
   const prompt = buildPrompt(attributes, action);
 
   let lastImage = '';
@@ -289,7 +289,7 @@ export async function generateIconImage(attributes: CharacterAttributes, action:
       await sleep(RETRY_DELAY_MS);
     }
     try {
-      const generated = await generateOnce(ai, prompt);
+      const generated = await generateOnce(prompt);
       // Knock out the plain background to transparent in the browser BEFORE we run
       // white-background validation and BEFORE returning, so every icon we hand
       // back has alpha. On any failure this safely returns the original image.
