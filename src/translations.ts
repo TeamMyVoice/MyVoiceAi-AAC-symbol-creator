@@ -128,6 +128,10 @@ const optionTranslations: Record<string, string> = {
   'Sleeping': 'ישן',
   'Sitting': 'יושב',
   'Writing': 'כותב',
+  'Listening': 'מקשיב',
+  'Standing': 'עומד',
+  'Reading': 'קורא',
+  'Drawing': 'מצייר',
 };
 
 export const translateOption = (opt: string, lang: 'en' | 'he') => {
