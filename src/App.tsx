@@ -21,6 +21,9 @@ const getAttributesHash = (attrs: CharacterAttributes) => {
 };
 
 const PRESETS = [
+  // The 8 curated characters from Tevet's symbol library. Attributes MUST stay
+  // in sync with the seeded shared-cache docs (character_boards/{hash}) so a
+  // preset click serves the curated art instantly instead of generating.
   {
     labelEn: 'Boy (Brown Hair)',
     labelHe: 'בן (שיער חום)',
@@ -34,12 +37,32 @@ const PRESETS = [
   {
     labelEn: 'Girl (Brown Hair)',
     labelHe: 'בת (שיער חום)',
-    attributes: { gender: 'Female', age: 'Child', skinColor: 'Medium Light', hairColor: 'Brown', hairLength: 'Long', eyeColor: 'Brown', clothesColor: 'Purple', bodySize: 'Average' }
+    attributes: { gender: 'Female', age: 'Child', skinColor: 'Medium Light', hairColor: 'Brown', hairLength: 'Long', eyeColor: 'Brown', clothesColor: 'Blue', bodySize: 'Average' }
   },
   {
     labelEn: 'Girl (Blonde Hair)',
     labelHe: 'בת (שיער בלונדיני)',
     attributes: { gender: 'Female', age: 'Child', skinColor: 'Medium Light', hairColor: 'Blonde', hairLength: 'Long', eyeColor: 'Blue', clothesColor: 'Blue', bodySize: 'Average' }
+  },
+  {
+    labelEn: 'Teen Boy (Brown Hair)',
+    labelHe: 'נער (שיער חום)',
+    attributes: { gender: 'Male', age: 'Teen', skinColor: 'Medium Light', hairColor: 'Brown', hairLength: 'Short', eyeColor: 'Brown', clothesColor: 'Blue', bodySize: 'Average' }
+  },
+  {
+    labelEn: 'Teen Boy (Blonde Hair)',
+    labelHe: 'נער (שיער בלונדיני)',
+    attributes: { gender: 'Male', age: 'Teen', skinColor: 'Medium Light', hairColor: 'Blonde', hairLength: 'Short', eyeColor: 'Blue', clothesColor: 'Blue', bodySize: 'Average' }
+  },
+  {
+    labelEn: 'Teen Girl (Brown Hair)',
+    labelHe: 'נערה (שיער חום)',
+    attributes: { gender: 'Female', age: 'Teen', skinColor: 'Medium Light', hairColor: 'Brown', hairLength: 'Long', eyeColor: 'Brown', clothesColor: 'Blue', bodySize: 'Average' }
+  },
+  {
+    labelEn: 'Teen Girl (Blonde Hair)',
+    labelHe: 'נערה (שיער בלונדיני)',
+    attributes: { gender: 'Female', age: 'Teen', skinColor: 'Medium Light', hairColor: 'Blonde', hairLength: 'Long', eyeColor: 'Blue', clothesColor: 'Blue', bodySize: 'Average' }
   }
 ];
 
